@@ -52,7 +52,16 @@ type Config struct {
 	KeyProvider    KeyProviderConfig   `yaml:"key_provider"`
 	ReleaseFeed    ReleaseFeedConfig   `yaml:"release_feed"`
 	Outbound       OutboundConfig      `yaml:"outbound"`
+	Review         ReviewConfig        `yaml:"review"`
 	TrustedProxies []string            `yaml:"trusted_proxies"`
+}
+
+// ReviewConfig configures SQL review precheck execution behavior.
+type ReviewConfig struct {
+	// AIEnabled controls whether the server-side built-in AI SQL review runs during precheck.
+	// Defaults to true to preserve existing behavior; when false, precheck skips AI provider calls
+	// while retaining syntax, schema/precondition, deterministic built-in SQL checks, permissions, and approval flow.
+	AIEnabled bool `yaml:"ai_enabled"`
 }
 
 // OutboundConfig configures intranet-first SSRF and explicit egress proxy controls.
@@ -155,6 +164,7 @@ func Defaults() Config {
 		Session:       SessionConfig{CookieName: "yearning_session", Secure: true},
 		KeyProvider:   KeyProviderConfig{Kind: "file"},
 		ReleaseFeed:   ReleaseFeedConfig{UpstreamURL: "https://api.github.com/repos/cookieY/Yearning/releases/latest"},
+		Review:        ReviewConfig{AIEnabled: true},
 	}
 }
 

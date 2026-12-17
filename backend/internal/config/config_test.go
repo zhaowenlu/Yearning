@@ -657,3 +657,59 @@ func TestOutboundAllowedHostsCSVAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewAIEnabledDefaultsAndOverrides(t *testing.T) {
+	cfg, err := Load(nil, ModeMock, "")
+	if err != nil {
+		t.Fatalf("mock mode with defaults must load: %v", err)
+	}
+	if !cfg.Review.AIEnabled {
+		t.Fatal("review.ai_enabled must default to true")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	content := `
+review:
+  ai_enabled: false
+`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(nil, ModeMock, path)
+	if err != nil {
+		t.Fatalf("load with review.ai_enabled=false: %v", err)
+	}
+	if cfg.Review.AIEnabled {
+		t.Fatal("review.ai_enabled=false from YAML must take effect")
+	}
+
+	withEnv(t, map[string]string{
+		"YEARNING_REVIEW_AI_ENABLED": "true",
+	})
+	cfg, err = Load(nil, ModeMock, path)
+	if err != nil {
+		t.Fatalf("load with env override true: %v", err)
+	}
+	if !cfg.Review.AIEnabled {
+		t.Fatal("YEARNING_REVIEW_AI_ENABLED=true must override YAML false")
+	}
+
+	withEnv(t, map[string]string{
+		"YEARNING_REVIEW_AI_ENABLED": "false",
+	})
+	cfg, err = Load(nil, ModeMock, "")
+	if err != nil {
+		t.Fatalf("load with env override false: %v", err)
+	}
+	if cfg.Review.AIEnabled {
+		t.Fatal("YEARNING_REVIEW_AI_ENABLED=false must override default true")
+	}
+
+	withEnv(t, map[string]string{
+		"YEARNING_REVIEW_AI_ENABLED": "not-a-bool",
+	})
+	if _, err := Load(nil, ModeMock, ""); err == nil || !strings.Contains(err.Error(), "YEARNING_REVIEW_AI_ENABLED") {
+		t.Fatalf("expected invalid bool error naming YEARNING_REVIEW_AI_ENABLED, got: %v", err)
+	}
+}

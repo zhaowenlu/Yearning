@@ -218,6 +218,26 @@ func TestBuildServeDepsFailsFastOnMissingB3AndPropagatesLifecycleCtx(t *testing.
 	if !wired.StrictWiring || wired.B6 == nil || wired.B7 == nil || wired.B9 == nil || wired.B10 == nil || wired.B11 == nil || wired.Assistant == nil || wired.Diagnostics == nil {
 		t.Fatalf("BuildServeDeps left domain deps unwired: %+v", wired)
 	}
+	if wired.B6.DisableAIReview {
+		t.Fatal("expected DisableAIReview to default to false")
+	}
+
+	wiredDisabled, err := BuildServeDeps(context.Background(), ServeDeps{
+		Logger:          zap.NewNop(),
+		DisableAIReview: true,
+		B3: &B3Deps{
+			DB:       gdb,
+			Crypter:  crypter,
+			Recorder: recorder,
+			Sessions: sessions,
+		},
+	})
+	if err != nil {
+		t.Fatalf("BuildServeDeps with DisableAIReview failed: %v", err)
+	}
+	if !wiredDisabled.B6.DisableAIReview {
+		t.Fatal("expected DisableAIReview to propagate to B6Deps")
+	}
 
 	reqHit := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

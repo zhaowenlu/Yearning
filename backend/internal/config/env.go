@@ -77,6 +77,7 @@ func applyEnv(cfg *Config) error {
 	set(EnvPrefix+"_RELEASE_FEED_UPSTREAM_URL", &cfg.ReleaseFeed.UpstreamURL)
 	setBool(EnvPrefix+"_OUTBOUND_ALLOW_LOOPBACK_DATASOURCE", &cfg.Outbound.AllowLoopbackDatasource)
 	set(EnvPrefix+"_OUTBOUND_RELEASE_FEED_PROXY", &cfg.Outbound.ReleaseFeedProxy)
+	setBool(EnvPrefix+"_REVIEW_AI_ENABLED", &cfg.Review.AIEnabled)
 	if raw, ok := os.LookupEnv(EnvPrefix + "_OUTBOUND_ALLOWED_HOSTS"); ok {
 		cfg.Outbound.AllowedHosts = splitCSV(raw)
 	}

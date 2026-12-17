@@ -74,6 +74,9 @@ type ServeDeps struct {
 	// DisableCSRF disables double-submit CSRF and login same-origin checks for local development/testing
 	// via YEARNING_DISABLE_CSRF; must remain false in production.
 	DisableCSRF bool
+	// DisableAIReview skips server-side built-in AI SQL review during precheck while preserving
+	// syntax, schema/precondition, deterministic built-in SQL checks, permissions, and approval flow.
+	DisableAIReview bool
 }
 
 // NewServeRouter builds the production serve router.
@@ -153,10 +156,14 @@ func NewServeRouter(deps ServeDeps) *gin.Engine {
 	// and registering the same method+path twice would cause gin to panic.
 	if !deps.StrictWiring && deps.B3 != nil && deps.B6 == nil {
 		if b6, err := buildB6FromB3(deps.B3); err == nil {
+			b6.DisableAIReview = deps.DisableAIReview
 			deps.B6 = b6
 		} else if deps.Logger != nil {
 			deps.Logger.Error("review services unavailable", zap.Error(err))
 		}
+	}
+	if deps.B6 != nil && deps.DisableAIReview {
+		deps.B6.DisableAIReview = true
 	}
 	if deps.B3 != nil {
 		mountB3Routes(engine, deps)

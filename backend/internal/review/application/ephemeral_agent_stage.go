@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/cookieY/YearningX/backend/internal/crypto"
+	"github.com/cookieY/YearningX/backend/internal/platform/hashutil"
 	"github.com/cookieY/YearningX/backend/internal/platform/ptr"
 	"github.com/cookieY/YearningX/backend/internal/review/agent"
 	"github.com/cookieY/YearningX/backend/internal/review/changeset"
@@ -53,6 +54,9 @@ func (r *AgentRunner) ExecuteEphemeralRun(ctx context.Context, er *EphemeralRun)
 	}
 }
 
+// disabledAIProviderPlanHash is the static plan hash stamped onto review runs when server-side AI review is disabled.
+var disabledAIProviderPlanHash = hashutil.SHA256Hex([]byte("ai-review-disabled-v1"))
+
 // ephemeralReview mirrors the review loop of AgentRunner.review (with in-memory persistence).
 func (r *AgentRunner) ephemeralReview(ctx context.Context, er *EphemeralRun) error {
 	s := r.svc
@@ -60,21 +64,27 @@ func (r *AgentRunner) ephemeralReview(ctx context.Context, er *EphemeralRun) err
 	run := er.Run
 	snapshots := append([]persistence.StageReviewSnapshotModel(nil), er.Snapshots...)
 	er.mu.RUnlock()
-	// Provider chain (fail closed; ledger still writes to DB).
-	chain, err := s.LoadProviderChainForHead(ctx, s.DB, provider.HeadAIReview, r.deps.Dial)
-	if err != nil {
-		if errors.Is(err, provider.ErrNoProvider) {
-			return &domain.Error{
-				Code:   2011,
-				Name:   "provider_unavailable",
-				Detail: fmt.Sprintf("no active AI provider permits head %q", provider.HeadAIReview),
+	var chain *provider.Chain
+	planHash := disabledAIProviderPlanHash
+	if !r.deps.DisableAIReview {
+		// Provider chain (fail closed; ledger still writes to DB).
+		loadedChain, err := s.LoadProviderChainForHead(ctx, s.DB, provider.HeadAIReview, r.deps.Dial)
+		if err != nil {
+			if errors.Is(err, provider.ErrNoProvider) {
+				return &domain.Error{
+					Code:   2011,
+					Name:   "provider_unavailable",
+					Detail: fmt.Sprintf("no active AI provider permits head %q", provider.HeadAIReview),
+				}
 			}
+			return &domain.Error{Code: 2011, Name: "provider_unavailable"}
 		}
-		return &domain.Error{Code: 2011, Name: "provider_unavailable"}
+		chain = loadedChain
+		planHash = chain.PlanHash()
 	}
 	er.mu.Lock()
-	if er.Run.ProviderPlanHash != chain.PlanHash() {
-		er.Run.ProviderPlanHash = chain.PlanHash()
+	if er.Run.ProviderPlanHash != planHash {
+		er.Run.ProviderPlanHash = planHash
 		er.Run.Version++
 	}
 	run = er.Run
@@ -92,9 +102,12 @@ func (r *AgentRunner) ephemeralReview(ctx context.Context, er *EphemeralRun) err
 	if err != nil {
 		return err
 	}
-	budgetSettings, err := s.LoadBudgetSettings(ctx, s.DB)
-	if err != nil {
-		return err
+	var budgetSettings BudgetSettings
+	if !r.deps.DisableAIReview {
+		budgetSettings, err = s.LoadBudgetSettings(ctx, s.DB)
+		if err != nil {
+			return err
+		}
 	}
 	outputLocale := ResolveOutputLocale(er.OutputLocale)
 	stageCtx := withRepresentativeSQLResolver(ctx, func(runID, groupID string) (string, bool, error) {

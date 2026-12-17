@@ -338,6 +338,7 @@ func runServe(ctx context.Context, args []string) error {
 		TrustedProxies:   cfg.TrustedProxies,
 		DevViewAsEnabled: cfg.Environment == "development",
 		DisableCSRF:      disableCSRF,
+		DisableAIReview:  !cfg.Review.AIEnabled,
 		RealtimeHub:      hub,
 		B3: &httpapi.B3Deps{
 			Identity:     identitySvc,
@@ -358,6 +359,7 @@ func runServe(ctx context.Context, args []string) error {
 	logger.Info("serve starting",
 		zap.String("listen", cfg.Server.ListenAddress),
 		zap.String("environment", cfg.Environment),
+		zap.Bool("review_ai_enabled", cfg.Review.AIEnabled),
 	)
 	server := httpserver.New(router, cfg.Server)
 	server.OnListen = func(a net.Addr) {
