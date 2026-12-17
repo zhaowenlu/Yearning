@@ -35,6 +35,9 @@ type AgentDeps struct {
 	FactSourceFor func(ctx context.Context, datasourceID string, target FrozenDatasourceTarget, runID string) (tool.FactSource, func(), error)
 	// RuntimeBudget provides injectable runtime bounds (nil = PRD defaults).
 	RuntimeBudget *RuntimeBudgetConfig
+	// DisableAIReview skips server-side AI provider review execution during precheck while
+	// preserving syntax, schema/precondition, and deterministic built-in SQL checks.
+	DisableAIReview bool
 }
 
 // AgentRunner is the production ephemeral review executor.
@@ -602,7 +605,7 @@ func unreleasedReserveMinor(reservedMinor, settledMinor int64) int64 {
 func factErrCodePtr(c int) *int { return &c }
 
 func providerNameOf(chain *provider.Chain) string {
-	if len(chain.Endpoints) == 0 {
+	if chain == nil || len(chain.Endpoints) == 0 {
 		return ""
 	}
 	return chain.Endpoints[0].Name

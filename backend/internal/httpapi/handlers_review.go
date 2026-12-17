@@ -29,9 +29,10 @@ import (
 
 // B6Deps aggregates B6 domain dependencies.
 type B6Deps struct {
-	Review   *application.Services
-	Sessions *identity.SessionStore
-	DB       *gorm.DB
+	Review          *application.Services
+	Sessions        *identity.SessionStore
+	DB              *gorm.DB
+	DisableAIReview bool
 
 	agentOnce sync.Once
 	agent     *application.AgentRunner
@@ -45,7 +46,8 @@ func (d *B6Deps) AgentRunner() *application.AgentRunner {
 			Dial: func(ep provider.Endpoint) (provider.Client, error) {
 				return provider.NewOpenAIAdapter(ep, nil)
 			},
-			FactSourceFor: application.AdapterFactSourceFor(d.DB, d.Review.Crypter),
+			FactSourceFor:   application.AdapterFactSourceFor(d.DB, d.Review.Crypter),
+			DisableAIReview: d.DisableAIReview,
 		}
 		d.agent = application.NewAgentRunner(d.Review, deps)
 	})

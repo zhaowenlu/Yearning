@@ -420,8 +420,10 @@ func (r *AgentRunner) prepareStagePolicyAndPrehydrate(
 	hasPolicies := len(in.stageSkills) > 0 || len(in.stageKnowledge) > 0
 	isSANChain := chainHasSAN(in.chain)
 	isSANPrimary := primaryEndpointIsSAN(in.chain)
+	aiDisabled := r != nil && r.deps.DisableAIReview
+	shouldPrehydrate := isSANPrimary || aiDisabled
 	needGroupCheck := len(in.groups) > groupShardTriggerCount || (hasContextWindow && len(in.groups) > 1)
-	if err := checkStagePreplanSchemaGuard(in, needGroupCheck, isSANPrimary, hasContextWindow, hasPolicies); err != nil {
+	if err := checkStagePreplanSchemaGuard(in, needGroupCheck, shouldPrehydrate, hasContextWindow, hasPolicies); err != nil {
 		return stagePreplanState{}, err
 	}
 
@@ -437,7 +439,7 @@ func (r *AgentRunner) prepareStagePolicyAndPrehydrate(
 		sanEvidenceRefs:  []provider.NormalizedEvidenceRef{},
 	}
 
-	if hasPolicies && (hasContextWindow || needGroupCheck || isSANPrimary) {
+	if !aiDisabled && hasPolicies && (hasContextWindow || needGroupCheck || isSANPrimary) {
 		precompiled, stageCatalog, compileErr := r.compileStagePolicyWithCatalog(
 			ctx, in.snap, in.target, in.run.ID, in.stageSkills, in.stageKnowledge,
 			in.runMapper, in.binding, in.objectScope,
@@ -460,13 +462,13 @@ func (r *AgentRunner) prepareStagePolicyAndPrehydrate(
 		}
 	}
 
-	if isSANPrimary {
+	if shouldPrehydrate {
 		st.prehydratedStore = newStageEvidenceStore(r, in.run.ID, in.snap, in.target, in.binding, in.runMapper, st.objectScope, in.rb)
 		if preErr := st.prehydratedStore.prehydrate(ctx, in.deadline); preErr != nil {
 			return stagePreplanState{}, preErr
 		}
 		st.evidenceRefs, st.sanEvidenceRefs = st.prehydratedStore.initialEvidenceSnapshot()
-		if hasContextWindow || needGroupCheck {
+		if !aiDisabled && (hasContextWindow || needGroupCheck) {
 			if _, gerr := prepareSANGroups(ctx, in.db, r.svc.Crypter, in.run.ID, in.target.Engine+"/"+in.target.CompatibilityMode, in.groups, in.runMapper, &st.cachedSANGroups); gerr != nil {
 				return stagePreplanState{}, domain.ErrCoverageIncomplete
 			}

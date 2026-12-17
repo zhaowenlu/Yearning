@@ -121,6 +121,9 @@ func (r *AgentRunner) reviewStageCore(ctx context.Context, db *gorm.DB, run *per
 	if preRes.blocked {
 		return out.outcome, commit(ctx, out)
 	}
+	if r.deps.DisableAIReview {
+		return r.completeStageWithoutAI(ctx, planInput, &pre, preRes, schemaBindings, validity, commit)
+	}
 	planRes, planErr := r.planAndExecuteStageBatchesWithPreplan(ctx, planInput, &pre)
 	if planErr != nil {
 		return "", planErr
@@ -290,6 +293,96 @@ func (r *AgentRunner) reviewStageCore(ctx context.Context, db *gorm.DB, run *per
 		"evidence_unavailable": out.evidenceUnavailable,
 		"evidence_incomplete":  out.evidenceIncomplete,
 		"execution_validity":   validityProof,
+	}
+	return out.outcome, commit(ctx, out)
+}
+
+func aiReviewDisabledPassedSummary(locale string) string {
+	if locale == "en-US" {
+		return "Completed syntax, object precondition, and built-in deterministic SQL checks with no blocking issues (server-side AI review is disabled)."
+	}
+	return "\u5df2\u5b8c\u6210\u8bed\u6cd5\u3001\u5bf9\u8c61\u524d\u7f6e\u6761\u4ef6\u4e0e\u5185\u7f6e\u786e\u5b9a\u6027 SQL \u89c4\u5219\u68c0\u67e5\uff0c\u672a\u53d1\u73b0\u963b\u65ad\u9879\uff08\u670d\u52a1\u7aef\u5df2\u5173\u95ed\u5185\u7f6e AI \u68c0\u67e5\uff09\u3002"
+}
+
+func (r *AgentRunner) completeStageWithoutAI(
+	ctx context.Context,
+	in stagePlanningInput,
+	pre *stagePreplanState,
+	preRes preAIDeterministicResult,
+	schemaBindings map[int32]*stageSchemaBinding,
+	validity stageValidityFunc,
+	commit stageCommitFunc,
+) (string, error) {
+	out := in.out
+	evidenceRefs := []provider.NormalizedEvidenceRef{}
+	if pre.prehydratedStore != nil {
+		evidenceRefs, _, _ = applySingleBatchPrehydrateHandoff(
+			pre.prehydratedStore.singleBatchHandoff(), out, map[string]string{}, map[string]bool{},
+		)
+	}
+	out.evidence = append(out.evidence, preRes.backfillEvidence...)
+	out.toolCalls = append(out.toolCalls, preRes.backfillToolCalls...)
+	evidenceRefs = append(evidenceRefs, preRes.addedEvidence...)
+
+	if !pre.objectScope.observed(evidenceRefs) || !metadataAdditionalFactsObserved(in.groups, evidenceRefs) {
+		out.evidenceIncomplete = true
+		out.hardEvidenceIncomplete = true
+		setIncompleteReason(out, "coverage_incomplete")
+	}
+
+	var binding *stageSchemaBinding
+	if schemaBindings != nil {
+		binding = schemaBindings[in.snap.StagePosition]
+	}
+	validityRes, technicalFindings, validityProof, err := validity(
+		ctx, in.db, in.run, binding, in.runMapper, in.target.Engine, in.outputLocale, evidenceRefs,
+	)
+	if err != nil {
+		return "", err
+	}
+	out.findings = append(out.findings, technicalFindings...)
+	if validityRes.Status == ValidityInvalid && stageHasBlockingFinding(technicalFindings) {
+		out.provenInvalidExecution = true
+	}
+	if validityRes.Status == ValidityUnknown {
+		out.evidenceIncomplete = true
+		out.hardEvidenceIncomplete = true
+		setIncompleteReason(out, "coverage_incomplete")
+	}
+
+	out.outcome = "complete"
+	if out.evidenceIncomplete {
+		out.outcome = "partial"
+	}
+	out.evidenceUnavailable = len(evidenceRefs) == 0
+	finalizeStageOutcomeConvergence(out)
+
+	out.acceptedOutputLocale = in.outputLocale
+	if validityRes.Status == ValidityInvalid && out.outcome != "partial" {
+		out.acceptedSummary = preconditionBlockedSummary(in.outputLocale)
+	} else if out.outcome != "partial" {
+		out.acceptedSummary = aiReviewDisabledPassedSummary(in.outputLocale)
+	}
+
+	out.summary = map[string]any{
+		"stage_position":       in.snap.StagePosition,
+		"datasource_id":        in.snap.DatasourceID,
+		"model_outcome":        out.outcome,
+		"provider_name":        "disabled",
+		"model_name":           "ai_review_disabled",
+		"fallback_count":       0,
+		"findings":             len(out.findings),
+		"tool_calls":           len(out.toolCalls),
+		"knowledge_entries":    len(in.stageKnowledge),
+		"skills":               len(in.stageSkills),
+		"rule_batches":         0,
+		"group_shards":         0,
+		"work_items":           0,
+		"evidence_unavailable": out.evidenceUnavailable,
+		"evidence_incomplete":  out.evidenceIncomplete,
+		"execution_validity":   validityProof,
+		"ai_skipped":           true,
+		"ai_skip_reason":       "ai_review_disabled",
 	}
 	return out.outcome, commit(ctx, out)
 }

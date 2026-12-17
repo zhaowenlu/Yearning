@@ -35,6 +35,9 @@ func BuildServeDeps(ctx context.Context, deps ServeDeps) (ServeDeps, error) {
 		}
 		deps.B6 = b6
 	}
+	if deps.B6 != nil && deps.DisableAIReview {
+		deps.B6.DisableAIReview = true
+	}
 	if deps.B6 != nil && deps.B6.Review != nil && deps.B6.Review.LifecycleCtx == nil {
 		deps.B6.Review.LifecycleCtx = ctx
 	}
